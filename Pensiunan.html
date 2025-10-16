@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aplikasi Data Pegawai - Laporan Dinas</title>
+
+<!-- 🎨 Style Dark Mode Elegan -->
+<style>
+  :root {
+    --bg: #0d1117;
+    --card: #161b22;
+    --text: #e6edf3;
+    --accent: #2f81f7;
+    --muted: #8b949e;
+    --danger: #f85149;
+  }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Inter", sans-serif;
+    margin: 0; padding: 20px;
+  }
+  h1 { margin-bottom: 16px; font-size: 22px; color: var(--accent); }
+  .card {
+    background: var(--card);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 20px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+  }
+  label { font-size: 13px; color: var(--muted); display: block; margin-bottom: 4px; }
+  input, button, select {
+    width: 100%; padding: 8px;
+    border-radius: 8px;
+    border: 1px solid #30363d;
+    background: #0d1117;
+    color: var(--text);
+    font-size: 14px;
+  }
+  button {
+    background: var(--accent);
+    color: #fff; border: none; cursor: pointer;
+    transition: 0.2s;
+  }
+  button:hover { opacity: 0.85; }
+  .danger { background: var(--danger); }
+  table {
+    width: 100%; border-collapse: collapse; margin-top: 12px;
+  }
+  th, td {
+    border-bottom: 1px solid #30363d;
+    padding: 8px; text-align: left; font-size: 13px;
+  }
+  th { color: var(--accent); }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  #previewArea {
+    display:none; background:#0b1018; padding:20px; border-radius:12px; margin-top:10px;
+  }
+
+  @media print {
+    body { background: white; color: black; }
+    .card, .controls, #pegawaiForm, #search, #filterHuruf, #pdfBtn, #previewBtn, #clearAll { display: none; }
+    #previewArea { display: block !important; background: white; color: black; }
+    #previewArea table, #previewArea th, #previewArea td { border: 1px solid black; }
+  }
+</style>
+
+<!-- jsPDF -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+</head>
+
+<body>
+  <h1>📋 Aplikasi Data Pegawai</h1>
+
+  <div class="card">
+    <h3>Tambah / Edit Pegawai</h3>
+    <form id="pegawaiForm">
+      <label>Nama Pegawai</label>
+      <input id="nama" required>
+      <label>NIP / ID</label>
+      <input id="nip">
+      <label>Jabatan</label>
+      <input id="jabatan">
+      <label>Tanggal Lahir</label>
+      <input id="lahir" type="date">
+      <label>Catatan</label>
+      <input id="catatan">
+      <div class="controls">
+        <button type="submit">💾 Simpan</button>
+        <button type="button" id="resetForm">🔄 Reset</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3>Daftar Pegawai</h3>
+    <div class="controls">
+      <input id="search" placeholder="🔍 Cari nama / NIP / jabatan..." style="flex:1">
+      <select id="filterHuruf" style="width:120px">
+        <option value="">Filter Huruf</option>
+        ${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(h => `<option value="${h}">${h}</option>`).join('')}
+      </select>
+    </div>
+    <table id="tabelPegawai">
+      <thead>
+        <tr><th>Nama</th><th>NIP</th><th>Jabatan</th><th>Tanggal Lahir</th><th>Catatan</th><th>Aksi</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <div class="controls">
+      <button id="previewBtn">👁️ Preview Laporan</button>
+      <button id="printBtn">🖨️ Print</button>
+      <button id="pdfBtn">📄 Download PDF</button>
+      <button id="clearAll" class="danger">🗑️ Hapus Semua</button>
+    </div>
+    <div id="previewArea"></div>
+  </div>
+
+<script>
+const LS_KEY = 'pegawai_data_v3';
+let data = JSON.parse(localStorage.getItem(LS_KEY) || '{"pegawai":[]}');
+const d = id => document.getElementById(id);
+let editId = null;
+
+function save() {
+  localStorage.setItem(LS_KEY, JSON.stringify(data));
+  render();
+}
+
+function render() {
+  const tbody = document.querySelector('#tabelPegawai tbody');
+  tbody.innerHTML = '';
+  const cari = d('search').value.toLowerCase();
+  const huruf = d('filterHuruf').value.toLowerCase();
+
+  data.pegawai
+    .filter(p => {
+      const nama = p.nama.toLowerCase();
+      return (!cari || nama.includes(cari) || p.nip.toLowerCase().includes(cari) || p.jabatan.toLowerCase().includes(cari))
+        && (!huruf || nama.startsWith(huruf));
+    })
+    .forEach(p => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${p.nama}</td>
+        <td>${p.nip}</td>
+        <td>${p.jabatan}</td>
+        <td>${p.lahir}</td>
+        <td>${p.catatan}</td>
+        <td>
+          <button class="edit" data-id="${p.id}">✏️</button>
+          <button class="hapus danger" data-id="${p.id}">❌</button>
+        </td>`;
+      tbody.appendChild(tr);
+    });
+}
+
+// tambah / edit
+d('pegawaiForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const pegawai = {
+    id: editId || 'id_' + Date.now(),
+    nama: d('nama').value.trim(),
+    nip: d('nip').value.trim(),
+    jabatan: d('jabatan').value.trim(),
+    lahir: d('lahir').value,
+    catatan: d('catatan').value.trim()
+  };
+  if (editId) {
+    const idx = data.pegawai.findIndex(p => p.id === editId);
+    if (idx >= 0) data.pegawai[idx] = pegawai;
+    editId = null;
+  } else data.pegawai.push(pegawai);
+  d('pegawaiForm').reset();
+  save();
+});
+
+// edit / hapus
+document.querySelector('#tabelPegawai tbody').addEventListener('click', e => {
+  const id = e.target.dataset.id;
+  if (e.target.classList.contains('edit')) {
+    const p = data.pegawai.find(x => x.id === id);
+    if (!p) return;
+    editId = id;
+    d('nama').value = p.nama;
+    d('nip').value = p.nip;
+    d('jabatan').value = p.jabatan;
+    d('lahir').value = p.lahir;
+    d('catatan').value = p.catatan;
+  }
+  if (e.target.classList.contains('hapus')) {
+    if (!confirm('Yakin hapus pegawai ini?')) return;
+    data.pegawai = data.pegawai.filter(p => p.id !== id);
+    save();
+  }
+});
+
+// reset
+d('resetForm').addEventListener('click', () => {
+  editId = null;
+  d('pegawaiForm').reset();
+});
+
+// hapus semua
+d('clearAll').addEventListener('click', () => {
+  if (!confirm('Yakin hapus semua data?')) return;
+  data.pegawai = [];
+  save();
+});
+
+// filter
+d('search').addEventListener('input', render);
+d('filterHuruf').addEventListener('change', render);
+
+// preview laporan
+d('previewBtn').addEventListener('click', () => {
+  const div = d('previewArea');
+  div.style.display = 'block';
+  if (data.pegawai.length === 0) {
+    div.innerHTML = "<p class='muted'>Belum ada data pegawai untuk ditampilkan.</p>";
+    return;
+  }
+  let html = `
+    <div style="text-align:center;">
+      <h3>PEMERINTAH KOTA EXAMPLE</h3>
+      <h4>DINAS KESEHATAN PROVINSI NTT</h4>
+      <p>Alamat: Jl. ARIF RAHMAN HAKIM KELAPA LIMA KOTA KUPANG NTT, Telp. 0851-8269-7288</p>
+      <hr style="border:1px solid #444;width:80%;">
+      <h3>LAPORAN DATA PEGAWAI</h3>
+      <p style="font-size:12px;">Tanggal: ${new Date().toLocaleDateString('id-ID')}</p>
+    </div>
+  `;
+  html += `<table style="width:100%;border-collapse:collapse;margin-top:10px;font-size:13px;">
+            <tr style="background:#1f242d;color:white;">
+              <th style="border:1px solid #30363d;padding:6px;">No</th>
+              <th style="border:1px solid #30363d;padding:6px;">Nama</th>
+              <th style="border:1px solid #30363d;padding:6px;">NIP</th>
+              <th style="border:1px solid #30363d;padding:6px;">Jabatan</th>
+              <th style="border:1px solid #30363d;padding:6px;">Tanggal Lahir</th>
+              <th style="border:1px solid #30363d;padding:6px;">Catatan</th>
+            </tr>`;
+  data.pegawai.forEach((p, i) => {
+    html += `<tr>
+      <td style="border:1px solid #30363d;padding:6px;">${i + 1}</td>
+      <td style="border:1px solid #30363d;padding:6px;">${p.nama}</td>
+      <td style="border:1px solid #30363d;padding:6px;">${p.nip}</td>
+      <td style="border:1px solid #30363d;padding:6px;">${p.jabatan}</td>
+      <td style="border:1px solid #30363d;padding:6px;">${p.lahir}</td>
+      <td style="border:1px solid #30363d;padding:6px;">${p.catatan}</td>
+    </tr>`;
+  });
+  html += `</table>`;
+  div.innerHTML = html;
+});
+
+// tombol print
+d('printBtn').addEventListener('click', () => {
+  d('previewBtn').click(); // pastikan preview muncul dulu
+  setTimeout(() => window.print(), 500);
+});
+
+// cetak pdf rapi
+d('pdfBtn').addEventListener('click', () => {
+  if (data.pegawai.length === 0) {
+    alert("Tidak ada data untuk dicetak.");
+    return;
+  }
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+  doc.setFontSize(12);
+  doc.text("PEMERINTAH PROVINSI NUSA TENGGARA TIMUR", 105, 15, { align: "center" });
+  doc.text("DINAS KESEHATAN PROVINSI NTT", 105, 22, { align: "center" });
+  doc.setFontSize(10);
+  doc.text("Alamat: Jl. ARIF RAHMAN HAKIM KELAPA LIMA KOTA KUPANG NTT, Telp. 0851-8269-7288", 105, 27, { align: "center" });
+  doc.line(10, 30, 200, 30);
+  doc.line(10, 31, 200, 31);
+  doc.setFontSize(14);
+  doc.text("LAPORAN DATA PEGAWAI", 105, 40, { align: "center" });
+  doc.setFontSize(11);
+  doc.text(`Tanggal Cetak: ${new Date().toLocaleDateString('id-ID')}`, 14, 48);
+
+  doc.autoTable({
+    startY: 55,
+    head: [['No', 'Nama', 'NIP', 'Jabatan', 'Tanggal Lahir', 'Catatan']],
+    body: data.pegawai.map((p, i) => [
+      i + 1, p.nama, p.nip, p.jabatan, p.lahir, p.catatan
+    ]),
+    styles: { fontSize: 9 },
+    theme: 'grid',
+  });
+  doc.save("Laporan_Pegawai.pdf");
+});
+
+render();
+</script>
+</body>
+</html>
